@@ -62,7 +62,10 @@
             ];
           };
         };
-      updateBranches.minimumTrackingVersion = "3.1.0";
+      updateBranches = {
+        extraBranchOwnedFiles = [ "patches" ];
+        minimumTrackingVersion = "3.1.0";
+      };
       upstream = {
         owner = "utensils";
         pin = import ./pin.nix;
