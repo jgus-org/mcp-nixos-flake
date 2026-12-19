@@ -17,9 +17,11 @@ MCP_NIXOS_TRANSPORT=http MCP_NIXOS_PORT=8000 mcp-nixos # HTTP, endpoint at /mcp
 
 This package is built from upstream with a standing patch that replaces its `fastmcp` dependency with the official MCP Python SDK ([PROVENANCE.md](PROVENANCE.md) carries the patch intent and update procedure). The packaged build has these client-visible differences from the pre-port `fastmcp` implementation:
 
-- An argument name that is not in the schema is ignored instead of rejected, so a misspelled `query` answers an empty query instead of returning a corrective error.
-- Tools publish no `title`, and the server advertises `listChanged` capabilities instead of a `logging` capability.
-- Tool names, parameter names, parameter descriptions, result text, and `structuredContent` are unchanged, byte for byte.
+- Unknown argument names are ignored instead of rejected; missing required arguments still fail, but validation error text differs.
+- Tool titles are absent. Capabilities differ: `listChanged` is true for prompts, resources and tools, `resources.subscribe` is true, and `logging` and the UI extension are absent.
+- Tool names, parameter names, result text, and `structuredContent` are unchanged. The `nix` tool description gains a trailing newline.
+- On the default loopback HTTP bind, the SDK rejects a `Host` outside `127.0.0.1`, `localhost` and `[::1]` with `421 Misdirected Request`. `MCP_NIXOS_HOST=0.0.0.0` disables `Host` validation; `Origin` validation remains off.
+- A nonexistent `SSL_CERT_FILE` prevents `fastmcp` HTTP startup; the SDK starts and serves requests.
 
 ## Notes
 
