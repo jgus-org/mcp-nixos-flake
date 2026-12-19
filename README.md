@@ -15,7 +15,7 @@ MCP_NIXOS_TRANSPORT=http MCP_NIXOS_PORT=8000 mcp-nixos # HTTP, endpoint at /mcp
 
 ## Behavior of the packaged build
 
-This package is built from upstream with a standing patch that replaces its `fastmcp` dependency with the official MCP Python SDK ([PROVENANCE.md](PROVENANCE.md) carries it and says why). Three client-visible differences, all measured against the pinned fastmcp 4.0.5 build:
+This package is built from upstream with a standing patch that replaces its `fastmcp` dependency with the official MCP Python SDK ([PROVENANCE.md](PROVENANCE.md) carries the patch intent and update procedure). The packaged build has these client-visible differences from upstream's `fastmcp` implementation:
 
 - An argument name that is not in the schema is ignored instead of rejected, so a misspelled `query` answers an empty query instead of returning a corrective error.
 - Tools publish no `title`, and the server advertises `listChanged` capabilities instead of a `logging` capability.
