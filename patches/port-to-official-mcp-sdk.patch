@@ -25,55 +25,29 @@ index 07b8055..8192384 100644
      __version__ = version("mcp-nixos")
  except PackageNotFoundError:
 diff --git a/mcp_nixos/server.py b/mcp_nixos/server.py
-index 2abbcaa..f35e33e 100644
+index 31439da..8b5f567 100644
 --- a/mcp_nixos/server.py
 +++ b/mcp_nixos/server.py
-@@ -15,11 +15,11 @@ import json
- import os
- import re
+@@ -17,7 +17,8 @@ import re
  import sys
--from pathlib import Path
  from typing import Annotated, Any
  
 -from fastmcp import FastMCP
 +from mcp.server.mcpserver import MCPServer
- from mcp.types import ToolAnnotations
 +from pydantic import Field
  
  from . import __version__
  
-@@ -187,29 +187,7 @@ _SERVER_INSTRUCTIONS = (
+@@ -184,7 +185,7 @@ _SERVER_INSTRUCTIONS = (
      '  "which commit shipped X version Y?"  → nix_versions {"package":"X","version":"Y"}\n'
  )
  
 -mcp = FastMCP("mcp-nixos", version=__version__, instructions=_SERVER_INSTRUCTIONS)
--
--
--def _register_skills(server: FastMCP, skills_dir: Path | None = None) -> bool:
--    """Register bundled Agent Skills over MCP (SEP-2640) on FastMCP >= 4.2.
--
--    Falls back cleanly on FastMCP 4.0/4.1 (which lack ``fastmcp.skills.provider``)
--    so downstream packagers tracking ``fastmcp>=4.0.0`` keep working unchanged.
--    """
--    try:
--        from fastmcp.skills.provider import SkillsDirectoryProvider
--    except ImportError:
--        return False
--
--    root = skills_dir if skills_dir is not None else Path(__file__).parent / "skills"
--    if not root.is_dir() or not any(root.rglob("SKILL.md")):
--        return False
--
--    server.add_provider(SkillsDirectoryProvider(root))
--    return True
--
--
--_SKILLS_ENABLED = _register_skills(mcp)
 +mcp = MCPServer("mcp-nixos", version=__version__, instructions=_SERVER_INSTRUCTIONS)
  
  
  _TRUE_TOKENS = {"1", "true", "yes", "y", "on"}
-@@ -237,42 +215,69 @@ def env_bool(name: str, default: bool = False) -> bool:
+@@ -212,36 +213,64 @@ def env_bool(name: str, default: bool = False) -> bool:
  async def nix(
      action: Annotated[
          str,
@@ -107,13 +81,13 @@ index 2abbcaa..f35e33e 100644
      ] = "",
      source: Annotated[
          str,
--        "Data source for search/info/stats/browse. One of: nixos (default), "
+-        "Data source for search/info/stats/browse/cache. One of: nixos (default), "
 -        "home-manager, darwin, flakes, flakehub, nixvim, nvf, wiki, nix-dev, noogle, nixhub. "
 -        "For action=flake-inputs, this may instead be a path to a flake directory; "
 -        "omit/default to use the current project. Ignored by action=store.",
 +        Field(
 +            description=(
-+                "Data source for search/info/stats/browse. One of: nixos (default), "
++                "Data source for search/info/stats/browse/cache. One of: nixos (default), "
 +                "home-manager, darwin, flakes, flakehub, nixvim, nvf, wiki, nix-dev, noogle, nixhub. "
 +                "For action=flake-inputs, this may instead be a path to a flake directory; "
 +                "omit/default to use the current project. Ignored by action=store."
@@ -135,26 +109,18 @@ index 2abbcaa..f35e33e 100644
 +            )
 +        ),
      ] = "packages",
--    channel: Annotated[str, "NixOS channel: unstable (default), stable, or a release like 26.11 or 26.05."] = (
--        "unstable"
--    ),
-+    channel: Annotated[
-+        str,
-+        Field(description="NixOS channel: unstable (default), stable, or a release like 26.11 or 26.05."),
-+    ] = "unstable",
-     limit: Annotated[
-         int,
--        "Max results, 1-100. flake-inputs read and store read allow 1-2000 lines. "
--        "For those and store ls, the default (20) becomes 500.",
-+        Field(
-+            description=(
-+                "Max results, 1-100. flake-inputs read and store read allow 1-2000 lines. "
-+                "For those and store ls, the default (20) becomes 500."
-+            )
-+        ),
-     ] = 20,
+-    channel: Annotated[str, "NixOS channel: unstable (default), stable, or a release like 25.05."] = "unstable",
+-    limit: Annotated[int, "Max results. 1-100 (or 1-2000 for flake-inputs/store read)."] = 20,
 -    version: Annotated[str, "Only used by action=cache. Package version (default: latest)."] = "latest",
 -    system: Annotated[str, "Only used by action=cache. System arch e.g. x86_64-linux. Empty for all."] = "",
++    channel: Annotated[
++        str,
++        Field(description="NixOS channel: unstable (default), stable, or a release like 25.05."),
++    ] = "unstable",
++    limit: Annotated[
++        int,
++        Field(description="Max results. 1-100 (or 1-2000 for flake-inputs/store read)."),
++    ] = 20,
 +    version: Annotated[
 +        str,
 +        Field(description="Only used by action=cache. Package version (default: latest)."),
@@ -166,9 +132,9 @@ index 2abbcaa..f35e33e 100644
  ) -> str:
      """Query NixOS, Home Manager, Darwin, FlakeHub, flakes, Nixvim, NVF, Wiki, nix.dev, Noogle, NixHub.
  
-@@ -537,9 +542,9 @@ async def nix(
+@@ -503,9 +532,9 @@ async def nix(
  
- @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+ @mcp.tool()
  async def nix_versions(
 -    package: Annotated[str, "Package name"],
 -    version: Annotated[str, "Specific version to find"] = "",
@@ -177,9 +143,9 @@ index 2abbcaa..f35e33e 100644
 +    version: Annotated[str, Field(description="Specific version to find")] = "",
 +    limit: Annotated[int, Field(description="1-50")] = 10,
  ) -> str:
-     """Get package version history from NixHub.io.
- 
-@@ -656,7 +661,13 @@ def main() -> None:
+     """Get package version history from NixHub.io."""
+     if not package or not package.strip():
+@@ -616,7 +645,13 @@ def main() -> None:
                  raise ValueError("MCP_NIXOS_PATH must not contain '//'")
  
              stateless_http = env_bool("MCP_NIXOS_STATELESS_HTTP", default=False)
@@ -195,11 +161,11 @@ index 2abbcaa..f35e33e 100644
              raise ValueError("MCP_NIXOS_TRANSPORT must be one of: stdio, http")
      except KeyboardInterrupt:
 diff --git a/pyproject.toml b/pyproject.toml
-index 770f21d..4a4cf4c 100644
+index 11624da..8c1ee31 100644
 --- a/pyproject.toml
 +++ b/pyproject.toml
 @@ -23,7 +23,8 @@ classifiers = [
-     "Programming Language :: Python :: 3.14",
+     # "Programming Language :: Python :: 3.14",
  ]
  dependencies = [
 -    "fastmcp>=4.0.0",
@@ -208,14 +174,6 @@ index 770f21d..4a4cf4c 100644
      "requests>=2.32.4",
      "beautifulsoup4>=4.13.4",
  ]
-@@ -89,7 +90,6 @@ module = "tests.*"
- ignore_errors = true
- 
- [[tool.mypy.overrides]]
--module = "fastmcp.*"
- ignore_missing_imports = true
- 
- [tool.pytest.ini_options]
 diff --git a/tests/test_env_file_safety.py b/tests/test_env_file_safety.py
 index bea434a..436bc9e 100644
 --- a/tests/test_env_file_safety.py
@@ -299,7 +257,7 @@ index bea434a..436bc9e 100644
 -    assert result.returncode == 0, f"stderr={result.stderr!r}"
 -    assert result.stdout.strip() == os.devnull
 diff --git a/tests/test_fastmcp_version.py b/tests/test_fastmcp_version.py
-index a4c0c69..a92d66d 100644
+index b75e35a..2854e26 100644
 --- a/tests/test_fastmcp_version.py
 +++ b/tests/test_fastmcp_version.py
 @@ -1,10 +1,10 @@
@@ -319,18 +277,20 @@ index a4c0c69..a92d66d 100644
  """
  
  from importlib.metadata import version
-@@ -15,8 +15,8 @@ from packaging.version import Version
+@@ -15,9 +15,9 @@ from packaging.version import Version
  
  
  @pytest.mark.unit
 -def test_fastmcp_major_version_is_at_least_4() -> None:
--    assert Version(version("fastmcp")).major >= 4, f"expected FastMCP >= 4, got {version('fastmcp')}"
+-    major = int(version("fastmcp").split(".")[0])
+-    assert major >= 4, f"expected FastMCP >= 4, got {version('fastmcp')}"
 +def test_mcp_sdk_major_version_is_at_least_2() -> None:
-+    assert Version(version("mcp")).major >= 2, f"expected the MCP SDK >= 2, got {version('mcp')}"
++    major = int(version("mcp").split(".")[0])
++    assert major >= 2, f"expected the MCP SDK >= 2, got {version('mcp')}"
  
  
  @pytest.mark.unit
-@@ -25,8 +25,8 @@ def test_mcp_sdk_speaks_protocol_2026_07_28() -> None:
+@@ -26,8 +26,8 @@ def test_mcp_sdk_speaks_protocol_2026_07_28() -> None:
  
  
  @pytest.mark.unit
@@ -378,71 +338,3 @@ index 9262539..5378a79 100644
          )
  
      @patch.dict(os.environ, {"MCP_NIXOS_TRANSPORT": "grpc"})
-diff --git a/tests/test_skills.py b/tests/test_skills.py
-index f4f2583..8433ada 100644
---- a/tests/test_skills.py
-+++ b/tests/test_skills.py
-@@ -5,18 +5,19 @@ import hashlib
- from pathlib import Path
- from unittest.mock import patch
- 
--import mcp_nixos.server as server_mod
- import pytest
--from fastmcp import Client, FastMCP
--from mcp.shared.exceptions import MCPError
- 
- try:
-+    import mcp_nixos.server as server_mod
-+    from fastmcp import Client, FastMCP
-+    from mcp.shared.exceptions import MCPError
-+
-     from fastmcp.skills import SkillsClientExtension
-     from fastmcp.skills.provider import SkillsDirectoryProvider as _SkillsDirectoryProvider
- 
-     _HAS_SKILLS_PROVIDER = _SkillsDirectoryProvider is not None
- except ImportError:
--    SkillsClientExtension = None
-+    server_mod = None
-     _HAS_SKILLS_PROVIDER = False
- 
- EXPECTED_SKILL_URIS: dict[str, set[str]] = {
-@@ -34,7 +35,9 @@ EXPECTED_SKILL_URIS: dict[str, set[str]] = {
- 
- 
- @pytest.mark.unit
-+@pytest.mark.skipif(not _HAS_SKILLS_PROVIDER, reason="Requires FastMCP >= 4.2")
- def test_skills_registered_on_server() -> None:
-+    assert server_mod is not None
-     assert server_mod._SKILLS_ENABLED is _HAS_SKILLS_PROVIDER
-     skills_dir = Path(server_mod.__file__).parent / "skills"
-     assert skills_dir.is_dir()
-@@ -94,6 +97,7 @@ async def test_non_extension_client_tools_and_resources() -> None:
- 
- 
- @pytest.mark.unit
-+@pytest.mark.skipif(not _HAS_SKILLS_PROVIDER, reason="Requires FastMCP >= 4.2")
- def test_register_skills_graceful_fallback_without_fastmcp_4_2() -> None:
-     real_import = builtins.__import__
- 
-diff --git a/tests/test_tool_annotations.py b/tests/test_tool_annotations.py
-index 8395546..8d5ef2b 100644
---- a/tests/test_tool_annotations.py
-+++ b/tests/test_tool_annotations.py
-@@ -1,7 +1,7 @@
- """Verify MCP tool annotations advertised by the server."""
- 
- import pytest
--from fastmcp import Client
-+from mcp import Client
- from mcp.types import Tool
- from mcp_nixos.server import mcp
- 
-@@ -10,7 +10,7 @@ from mcp_nixos.server import mcp
- async def tools() -> dict[str, Tool]:
-     """Return the server's tools keyed by name."""
-     async with Client(mcp) as client:
--        return {tool.name: tool for tool in await client.list_tools()}
-+        return {tool.name: tool for tool in (await client.list_tools()).tools}
- 
- 
- @pytest.mark.unit
